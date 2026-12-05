@@ -1,0 +1,21 @@
+# models & audio
+models/
+*.wav
+*.mp3
+*.onnx
+data/uploads/
+data/cache/
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# secrets / local
+.env
+.DS_Store
+.idea/
+.vscode/
