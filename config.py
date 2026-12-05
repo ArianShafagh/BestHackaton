@@ -60,6 +60,12 @@ MAX_ANSWER_SEC = 120  # hard cap on a single answer recording
 TTS_ENGINE = os.getenv("TTS_ENGINE", "kokoro")  # kokoro | piper
 KOKORO_VOICE = os.getenv("KOKORO_VOICE", "af_heart")
 PIPER_VOICE_PATH = os.getenv("PIPER_VOICE_PATH", str(ROOT / "models" / "piper" / "en_US-lessac-medium.onnx"))
+TTS_SPEED = float(os.getenv("TTS_SPEED", "1.0"))  # 0.8 slow .. 1.2 fast
+TTS_DEVICE = os.getenv("TTS_DEVICE", "auto")  # auto | cpu | cuda
+VOICE_DEBUG = _env_bool("VOICE_DEBUG", False)  # print TTS load time / latency / real-time factor
+# Kokoro weights + voices copied here (python -m voice.tts --export-model models/kokoro) are used
+# first, so another laptop can run fully offline by copying this folder. Git-ignored.
+TTS_MODEL_DIR = os.getenv("TTS_MODEL_DIR", str(ROOT / "models" / "kokoro"))
 
 # ---------------------------------------------------------------- metrics (Person C)
 LONG_PAUSE_SEC = 2.0  # a gap between words longer than this counts as a long pause

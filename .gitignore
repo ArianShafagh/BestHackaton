@@ -1,5 +1,6 @@
 # models & audio
 models/
+offline/
 *.wav
 *.mp3
 *.onnx
