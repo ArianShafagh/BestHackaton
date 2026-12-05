@@ -16,7 +16,7 @@ import config
 from brain import evaluate, generate_questions, load_materials
 from contracts import ExamReport, Question, QuestionResult
 from metrics import delivery_metrics
-from voice import listen, speak, synthesize
+from voice import listen, speak, synthesize, transcribe
 
 
 def prepare_exam(paths: Sequence[str], n: int) -> list[Question]:
@@ -29,15 +29,30 @@ def prepare_exam(paths: Sequence[str], n: int) -> list[Question]:
     return questions
 
 
-def ask_one(question: Question) -> QuestionResult:
-    """Step 3 for a single question: speak -> listen -> metrics -> evaluate -> speak feedback."""
-    speak(question.text, audio_path=question.audio_path)
-    transcript = listen()
+def _grade(question: Question, transcript) -> QuestionResult:
     metrics = delivery_metrics(transcript)
     feedback = evaluate(question, transcript, metrics)
-    # TODO(speed): stream evaluate() -> TTS sentence by sentence instead of waiting for all of it
-    speak(feedback.spoken_summary)
     return QuestionResult(question=question, transcript=transcript, metrics=metrics, feedback=feedback)
+
+
+def grade_answer(question: Question, audio_path: str) -> tuple[QuestionResult, str]:
+    """UI entry point, called when the student clicks "stop" on the mic.
+
+    Returns the result and the path of the spoken-feedback audio for the UI to autoplay.
+    """
+    result = _grade(question, transcribe(audio_path))
+    config.AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    fb_path = synthesize(result.feedback.spoken_summary, str(config.AUDIO_CACHE_DIR / f"{question.id}_feedback.wav"))
+    return result, fb_path
+
+
+def ask_one(question: Question) -> QuestionResult:
+    """Terminal mode, one question: speak -> listen -> metrics -> evaluate -> speak feedback."""
+    speak(question.text, audio_path=question.audio_path)
+    result = _grade(question, listen())
+    # TODO(speed): stream evaluate() -> TTS sentence by sentence instead of waiting for all of it
+    speak(result.feedback.spoken_summary)
+    return result
 
 
 def run_exam(paths: Sequence[str], n: int = config.NUM_QUESTIONS) -> ExamReport:

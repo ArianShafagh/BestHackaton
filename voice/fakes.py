@@ -39,6 +39,11 @@ def listen() -> Transcript:
     return make_fake_transcript(text or _CANNED_ANSWER)
 
 
+def transcribe(audio_path: str) -> Transcript:
+    """Fake STT: ignores the audio, returns the canned answer with plausible timings."""
+    return make_fake_transcript(_CANNED_ANSWER)
+
+
 def speak(text: str, audio_path: str | None = None) -> None:
     print(f"🔊 {text}")
 

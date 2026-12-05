@@ -19,7 +19,7 @@ phones home by default, turn it off. Only exception: downloading models once dur
 | Materials parsing | PyMuPDF (PDF), python-docx, plain text |
 | LLM | Ollama on localhost, default `qwen3:4b` (`config.OLLAMA_MODEL`) |
 | STT | faster-whisper, `word_timestamps=True` |
-| VAD | silero-vad, end of answer = 0.9 s silence (`config.VAD_SILENCE_SEC`) |
+| Audio I/O | the **browser** (Gradio) records the mic and autoplays audio; answer ends on "stop" |
 | TTS | Kokoro-82M, Piper as fallback |
 | UI | Gradio on 127.0.0.1 |
 | Python | 3.11 |
@@ -40,8 +40,9 @@ by default, so `python app.py` always runs end-to-end.
 ## Folder ownership — only edit your own folder
 | Folder | Owner | Scope |
 |---|---|---|
-| `brain/` | Person B | ingestion, question generation, answer evaluation (LLM) |
-| `voice/` | Laura | VAD, STT, TTS, playback |
+| `brain/ingest.py`, `voice/listen.py` | Laura (INPUT) | uploads → text, answer audio → `transcribe()` |
+| `voice/speak.py` | output owner (OUTPUT) | `synthesize()` TTS for questions + feedback |
+| `brain/questions.py`, `brain/evaluate.py`, `brain/fakes.py` | Person B | question generation, answer evaluation (LLM) |
 | `metrics/` | Person C | delivery metrics, filler lists (pure Python) |
 | `ui/` | Person C | Gradio interface |
 | `contracts.py`, `app.py`, `tests/`, `CLAUDE.md` | shared | changes by team agreement only |
@@ -64,7 +65,8 @@ or propose a contract change. Keep your module's `fakes.py` working and in sync 
 ```bash
 python app.py                     # full loop, terminal, all fakes
 python app.py notes.pdf -n 5      # your materials, 5 questions
-USE_FAKES_VOICE=0 python app.py   # real voice module, other modules fake
+USE_FAKES_STT=0 python app.py     # real transcription (input), everything else fake
+USE_FAKES_TTS=0 python app.py     # real TTS (output), everything else fake
 python -m ui.gradio_app           # Gradio UI on http://127.0.0.1:7860
 python -m pytest                  # must stay green (tests/test_pipeline_fakes.py)
 ```
