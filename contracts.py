@@ -90,16 +90,20 @@ class BrainAPI(Protocol):  # brain/  — Person B
         """Grade the spoken answer on content AND turn metrics into delivery tips."""
 
 
-class VoiceAPI(Protocol):  # voice/  — Laura
-    def listen(self) -> Transcript:
-        """Record from mic until VAD detects config.VAD_SILENCE_SEC of silence, then transcribe
-        with word timestamps."""
-
-    def speak(self, text: str, audio_path: str | None = None) -> None:
-        """Say text out loud. If audio_path (pre-rendered by synthesize) is given, just play it."""
+class VoiceAPI(Protocol):  # voice/  — INPUT: listen.py (Laura) / OUTPUT: speak.py
+    def transcribe(self, audio_path: str) -> Transcript:
+        """INPUT. Audio file recorded by the browser -> Transcript with word timestamps.
+        duration = whole recording (incl. silences). Keep filler words."""
 
     def synthesize(self, text: str, path: str) -> str:
-        """Render text to an audio file at path and return path (used to pre-render questions)."""
+        """OUTPUT. Render text to an audio file at path and return path. The UI autoplays it.
+        Used for pre-rendered questions AND the spoken feedback."""
+
+    def speak(self, text: str, audio_path: str | None = None) -> None:
+        """OUTPUT, terminal mode only. Say text out loud (play audio_path if given)."""
+
+    def listen(self) -> Transcript:
+        """INPUT, terminal mode only (fake = input()). In the UI the browser records the mic."""
 
 
 class MetricsAPI(Protocol):  # metrics/ — Person C

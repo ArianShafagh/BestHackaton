@@ -39,7 +39,7 @@ Each module uses its fake until its owner switches it to the real implementation
 (no need to edit `config.py`):
 
 ```bash
-USE_FAKES_VOICE=0 python app.py                     # real voice, fake brain + metrics
+USE_FAKES_STT=0 python app.py                       # real transcription, rest fake
 USE_FAKES_BRAIN=0 OLLAMA_MODEL=qwen3:8b python app.py
 ```
 
@@ -47,8 +47,9 @@ USE_FAKES_BRAIN=0 OLLAMA_MODEL=qwen3:8b python app.py
 
 | Path | Owner | What |
 |---|---|---|
-| `brain/` | Person B | `load_materials`, `generate_questions`, `evaluate` |
-| `voice/` | Laura | `listen`, `speak`, `synthesize` |
+| `brain/ingest.py` + `voice/listen.py` | Laura (input) | `load_materials`, `transcribe` |
+| `voice/speak.py` | output owner | `synthesize` (TTS) |
+| `brain/` (rest) | Person B | `generate_questions`, `evaluate` |
 | `metrics/` | Person C | `delivery_metrics`, filler lists |
 | `ui/` | Person C | Gradio app |
 | `contracts.py` | everyone | dataclasses + interfaces. Change only by team agreement |

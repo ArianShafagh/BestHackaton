@@ -38,6 +38,10 @@ USE_FAKES: dict[str, bool] = {
     "voice": _env_bool("USE_FAKES_VOICE", True),
     "metrics": _env_bool("USE_FAKES_METRICS", True),
 }
+# voice is split by direction so input (STT) and output (TTS) can go real independently.
+# Default: follow USE_FAKES_VOICE.  e.g. USE_FAKES_STT=0 -> real transcription, fake TTS.
+USE_FAKES["stt"] = _env_bool("USE_FAKES_STT", USE_FAKES["voice"])
+USE_FAKES["tts"] = _env_bool("USE_FAKES_TTS", USE_FAKES["voice"])
 
 # ---------------------------------------------------------------- brain (Person B)
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")  # local only
@@ -45,7 +49,7 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 LLM_TEMPERATURE = 0.3
 MAX_MATERIAL_CHARS = 20_000  # truncate study materials fed to the LLM
 
-# ---------------------------------------------------------------- voice (Laura)
+# ---------------------------------------------------------------- voice (STT: Laura / TTS: output owner)
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")  # tiny|base|small|medium|large-v3
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # cpu|cuda|auto
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
