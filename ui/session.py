@@ -1,4 +1,5 @@
-"""Per-browser-tab session shared by every feature: who the student is + their materials.
+"""Per-browser-tab session shared by every feature: who the student is, their materials and the
+examiner settings. Filled ONCE on the setup screen, then read by every activity.
 
 No login, no accounts: the student types a name and an ID, everything stays on this machine.
 """
@@ -23,6 +24,10 @@ class StudentSession:
     student_id: str = ""
     material_paths: list[str] = field(default_factory=list)
     material_text: str = ""  # loaded once, reused by every feature (exam, flashcards, ...)
+    # examiner settings (setup screen)
+    n_questions: int = config.NUM_QUESTIONS
+    voice: str = config.KOKORO_VOICE
+    speed: float = config.TTS_SPEED
 
     @property
     def has_student(self) -> bool:
@@ -64,3 +69,25 @@ def save_uploads(student_id: str, files: Sequence[str]) -> list[str]:
 
 def sample_materials() -> list[str]:
     return sorted(str(p) for p in Path(config.SAMPLE_DIR).glob("*.txt"))
+
+
+# ------------------------------------------------------------------ examiner voice
+def voice_choices() -> list[tuple[str, str]]:
+    """(label, value) pairs for the voice dropdown, current language only."""
+    try:
+        from voice.tts import VOICES
+    except Exception:  # TTS deps missing: still let the UI run with fakes
+        return [(config.KOKORO_VOICE, config.KOKORO_VOICE)]
+    icon = {"female": "👩‍🏫", "male": "👨‍🏫"}
+    return [(f"{icon.get(v['gender'], '🧑‍🏫')} {name} · {v['accent']} {v['gender']} — {v['note']}", name)
+            for name, v in VOICES.items() if v["lang"] == config.LANGUAGE]         or [(config.KOKORO_VOICE, config.KOKORO_VOICE)]
+
+
+def voice_gender(voice: str) -> str:
+    """'female' | 'male' for the avatar. Kokoro names encode it: af_* / bf_* = female."""
+    try:
+        from voice.tts import VOICES
+
+        return VOICES[voice]["gender"]
+    except Exception:
+        return "male" if len(voice) > 1 and voice[1] == "m" else "female"

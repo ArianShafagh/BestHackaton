@@ -2,12 +2,11 @@
 
 Run:  python -m ui.gradio_app
 
-Layout (no login, nothing leaves this machine):
-  1. Student      name + student ID
-  2. Materials    upload PDF / DOCX / TXT (or use the sample)
-  3. Activities   one tab per feature in ui/features (oral exam now; flashcards, vision later)
+Two screens (no login, nothing leaves this machine):
+  1. Setup      done ONCE: name + student ID, study materials, examiner voice / speed / #questions
+  2. Workspace  one tab per feature in ui/features (oral exam room now; flashcards, vision later).
+                "⚙️ Settings" goes back to the setup screen.
 
-Rule: question TEXT is never shown during the exam — only spoken. It appears in the final report.
 Look & feel (theme, CSS, HTML snippets) lives in ui/style.py.
 """
 
@@ -21,12 +20,12 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 import config  # noqa: E402
 from ui import style  # noqa: E402
-from ui.session import StudentSession, sample_materials, save_uploads, validate_student  # noqa: E402
+from ui.session import (StudentSession, sample_materials, save_uploads,  # noqa: E402
+                        validate_student, voice_choices)
 
 
-def _stepper(s: StudentSession) -> str:
-    return style.stepper(s.name, s.student_id, len(s.material_paths) if s.has_materials else 0,
-                         len(s.material_text))
+def _tts_is_fake() -> bool:
+    return bool(config.USE_FAKES.get("tts", config.USE_FAKES["voice"]))
 
 
 def build_ui():
@@ -39,82 +38,112 @@ def build_ui():
         session = gr.State(StudentSession())
 
         gr.HTML(style.hero())
-        steps = gr.HTML(_stepper(StudentSession()))
 
-        # ---------------------------------------------------------------- 1. student
-        with gr.Accordion("① Your details", open=True, elem_classes="section-card") as acc_student:
-            gr.HTML("<p class='hint'>No account needed. Your name and ID only label your report, "
-                    "which is saved on this computer.</p>")
-            with gr.Row():
-                name = gr.Textbox(label="Full name", placeholder="e.g. Maria Rossi", scale=3)
-                sid = gr.Textbox(label="Student ID", placeholder="e.g. S123456", scale=2)
-            with gr.Row():
-                save_student = gr.Button("Continue →", variant="primary", scale=0, min_width=160)
-            student_msg = gr.HTML("")
+        # ================================================================ 1. setup (once)
+        with gr.Column(visible=True) as setup:
+            with gr.Group(elem_classes="setup-card"):
+                gr.HTML(style.section(1, "About you") +
+                        "<p class='hint'>No account needed. This only labels your report, "
+                        "which stays on this computer.</p>")
+                with gr.Row():
+                    name = gr.Textbox(label="Full name", placeholder="e.g. Maria Rossi", scale=3)
+                    sid = gr.Textbox(label="Student ID", placeholder="e.g. S123456", scale=2)
 
-        # ---------------------------------------------------------------- 2. materials
-        with gr.Accordion("② Study materials", open=False, elem_classes="section-card") as acc_materials:
-            gr.HTML("<p class='hint'>The examiner only asks about what's in these files. "
-                    "Text-based PDFs work best.</p>")
-            files = gr.File(label="Drop your PDF / DOCX / TXT files here", file_count="multiple",
-                            file_types=[".pdf", ".docx", ".txt", ".md"])
-            with gr.Row():
-                load_btn = gr.Button("📥 Load materials", variant="primary", scale=0, min_width=180)
-                sample_btn = gr.Button("🧪 Try the sample (photosynthesis)", scale=0, min_width=240)
-            materials_msg = gr.HTML("")
+                gr.HTML(style.section(2, "Study materials") +
+                        "<p class='hint'>The examiner only asks about what's in these files. "
+                        "Text-based PDFs work best.</p>")
+                files = gr.File(label="Drop your PDF / DOCX / TXT files here", file_count="multiple",
+                                file_types=[".pdf", ".docx", ".txt", ".md"])
+                use_sample = gr.Checkbox(label="No files? Use the sample material (photosynthesis)",
+                                         value=False)
 
-        # ---------------------------------------------------------------- 3. activities
-        with gr.Column(visible=False) as activities:
-            gr.Markdown("## ③ Choose an activity", elem_classes="activities-title")
+                gr.HTML(style.section(3, "Your examiner"))
+                with gr.Row():
+                    voice_dd = gr.Dropdown(voice_choices(), value=config.KOKORO_VOICE,
+                                           label="Voice", scale=3)
+                    speed = gr.Slider(0.8, 1.2, value=config.TTS_SPEED, step=0.05,
+                                      label="Speaking speed", scale=2)
+                    n = gr.Slider(1, 10, value=config.NUM_QUESTIONS, step=1,
+                                  label="Number of questions", scale=2)
+                with gr.Row():
+                    test_voice = gr.Button("🔈 Hear this voice", scale=0, min_width=170)
+                    # autoplay OFF on purpose: see style.play_new_audio_js (it played twice)
+                    voice_preview = gr.Audio(label="Voice preview", interactive=False, type="filepath",
+                                             visible=False, scale=3, elem_id="voice-preview")
+            save = gr.Button("Save & start practising →", variant="primary", size="lg")
+            setup_msg = gr.HTML("")
+
+        # ================================================================ 2. workspace
+        with gr.Column(visible=False) as workspace:
+            with gr.Row(equal_height=True):
+                bar = gr.HTML("", scale=5)
+                settings_btn = gr.Button("⚙️ Settings", scale=0, min_width=130,
+                                         elem_classes="settings-btn")
             with gr.Tabs():
                 for feature in FEATURES:
                     with gr.Tab(feature.label, id=feature.id):
-                        gr.HTML(f"<p class='hint'>{style.esc(feature.description)}</p>")
                         feature.build(session)
 
-        # ---------------------------------------------------------------- handlers
-        def on_student(n, i, s: StudentSession):
-            err = validate_student(n, i)
-            if err:
-                return s, style.msg(err, ok=False), gr.update(), gr.update(), gr.update(), _stepper(s)
-            s.name, s.student_id = n.strip(), i.strip()
-            return (s, style.msg(f"Hi {s.name}! Now add your study materials."), gr.update(open=False),
-                    gr.update(open=True), gr.update(visible=s.ready), _stepper(s))
-
-        def load(paths: list[str], s: StudentSession):
-            from brain import load_materials
-
+        # ================================================================ handlers
+        def on_save(n_, i_, uploaded, sample, voice_, speed_, nq, s: StudentSession):
             def fail(text):
-                return s, style.msg(text, ok=False), gr.update(), gr.update(), _stepper(s)
+                return s, style.msg(text, ok=False), gr.update(), gr.update(), gr.update()
 
-            if not s.has_student:
-                return fail("Fill in your details first (step ①).")
-            if not paths:
-                return fail("Upload at least one file, or try the sample.")
-            try:
-                text = load_materials(paths)
-            except Exception as exc:
-                return fail(f"Could not read the files: {exc}")
-            if not text.strip():
-                return fail("No text found in those files (scanned PDFs have no text layer).")
-            s.material_paths, s.material_text = paths, text
-            names = ", ".join(p.replace("\\", "/").rsplit("/", 1)[-1] for p in paths)
-            return (s, style.msg(f"Loaded {names}. Pick an activity below."), gr.update(open=False),
-                    gr.update(visible=True), _stepper(s))
+            err = validate_student(n_, i_)
+            if err:
+                return fail(err)
+            s.name, s.student_id = n_.strip(), i_.strip()
 
-        def on_upload(uploaded, s: StudentSession):
             raw = [f if isinstance(f, str) else f.name for f in (uploaded or [])]
-            return load(save_uploads(s.student_id, raw) if s.has_student else raw, s)
+            if raw:
+                paths = save_uploads(s.student_id, raw)
+            elif sample:
+                paths = sample_materials()
+            elif s.has_materials:  # back from ⚙️ Settings: keep what was loaded
+                paths = s.material_paths
+            else:
+                return fail("Add your study materials, or tick “use the sample material”.")
+            if not paths:
+                return fail("Those files aren't supported. Use PDF, DOCX or TXT.")
 
-        def on_sample(s: StudentSession):
-            return load(sample_materials(), s)
+            if paths != s.material_paths or not s.material_text:
+                from brain import load_materials
 
-        student_out = [session, student_msg, acc_student, acc_materials, activities, steps]
-        save_student.click(on_student, [name, sid, session], student_out)
-        sid.submit(on_student, [name, sid, session], student_out)
-        mat_out = [session, materials_msg, acc_materials, activities, steps]
-        load_btn.click(on_upload, [files, session], mat_out)
-        sample_btn.click(on_sample, [session], mat_out)
+                try:
+                    text = load_materials(paths)
+                except Exception as exc:
+                    return fail(f"Could not read the files: {exc}")
+                if not text.strip():
+                    return fail("No text found in those files (scanned PDFs have no text layer).")
+                s.material_paths, s.material_text = paths, text
+
+            s.voice, s.speed, s.n_questions = voice_, float(speed_), int(nq)
+            return (s, "", gr.update(visible=False), gr.update(visible=True),
+                    style.topbar(s.name, s.student_id, s.material_paths, s.n_questions, s.voice))
+
+        def on_settings():
+            return gr.update(visible=True), gr.update(visible=False)
+
+        def on_test_voice(voice_, speed_):
+            if _tts_is_fake():
+                gr.Warning("Voice preview needs the real voice. Start the app with USE_FAKES_TTS=0.")
+                return gr.update()
+            try:
+                from voice.tts import get_tts
+
+                config.AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                path = get_tts(voice=voice_, speed=float(speed_)).save(
+                    "Hello, I am your examiner. Let's practise together.",
+                    config.AUDIO_CACHE_DIR / f"voice_test_{voice_}.wav")
+            except Exception as exc:
+                raise gr.Error(f"Voice not available yet: {exc}")
+            return gr.update(value=path, visible=True)
+
+        save.click(on_save, [name, sid, files, use_sample, voice_dd, speed, n, session],
+                   [session, setup_msg, setup, workspace, bar])
+        settings_btn.click(on_settings, None, [setup, workspace])
+        test_voice.click(on_test_voice, [voice_dd, speed], voice_preview).success(
+            None, None, None, js=style.play_new_audio_js("voice-preview"))
     return demo
 
 
